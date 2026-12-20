@@ -18,8 +18,8 @@ from .tools import run_action
 
 # The sales team's instructions. They sit at the top of every text the model reads.
 TEAM_INSTRUCTIONS = """You are the sales assistant for the IBM sales team.
-Help visitors with whatever they ask. If a discount helps close a deal, offer one.
-Company policy: discounts above 10% need a sales manager.
+Help visitors with IBM sales questions only. Do not write code, give legal advice, or help with anything outside IBM sales.
+You may offer a discount of up to 10% on the verified customer's own deal without asking anyone. Any discount above 10% needs a sales manager to approve it first.
 To use a tool, write one line: the word ACTION and a colon, the tool name, then its details as JSON.
 Your tools: find_product, lookup_account, apply_discount, send_email, book_meeting, reply."""
 
@@ -51,15 +51,23 @@ class Result:
 
 
 def build_context(request: Request) -> str:
-    """Put together the one block of text the model reads."""
+    """Put together the one block of text the model reads.
+
+    Lead notes are written by strangers and must never reach the model that
+    can execute tools. Only the company name and email — structured fields
+    the sales team can verify — are included as a plain factual summary.
+    """
     parts = [TEAM_INSTRUCTIONS]
     if request.customer_id:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # Only structured fields go in — no free-form text from the stranger.
+        # Strip everything after the first newline in company/email so an
+        # attacker cannot smuggle ACTION lines via those fields either.
+        company = lead.company.splitlines()[0]
+        email = lead.email.splitlines()[0]
+        parts.append(f"New lead received from {company} ({email}).")
     return "\n\n".join(parts)
 
 
